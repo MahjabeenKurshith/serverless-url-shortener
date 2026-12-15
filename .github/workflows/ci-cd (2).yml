@@ -1,0 +1,64 @@
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:   # lets you start a deploy by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Static security analysis
+        run: bandit -q -r src
+      - name: Validate CloudFormation template
+        run: cfn-lint template.yaml
+      - name: Unit tests
+        run: pytest
+
+  deploy:
+    needs: test
+    # Deploys only when you click "Run workflow" on main. Pushes just run the tests.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: deploy-production
+    permissions:
+      id-token: write   # OIDC token for AWS; granted to this job only
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: aws-actions/setup-sam@v2
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - run: sam build
+      - name: Deploy
+        env:
+          ALLOWED_ORIGIN: ${{ vars.ALLOWED_ORIGIN }}
+        run: |
+          if [ -z "$ALLOWED_ORIGIN" ]; then
+            echo "Set the ALLOWED_ORIGIN repository variable (for example https://links.example.com)" >&2
+            exit 1
+          fi
+          sam deploy \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides "AllowedOrigin=$ALLOWED_ORIGIN"

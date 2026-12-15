@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Shorten a link</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #e9eef2;
+      --ink: #0e1b26;
+      --muted: #4a5b69;
+      --line: #b9c6d0;
+      --signal: #ffc400;
+      --danger: #b3261e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--paper);
+      color: var(--ink);
+      font: 400 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+    }
+    main { max-width: 36rem; margin: 0 auto; padding: 4rem 1.25rem; }
+    h1 { margin: 0 0 .5rem; font-size: 2.25rem; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; }
+    .lede { margin: 0 0 2.5rem; color: var(--muted); }
+    label { display: block; margin-bottom: .35rem; font-weight: 600; }
+    input, select {
+      width: 100%; padding: .75rem .85rem; margin-bottom: 1.25rem;
+      border: 1.5px solid var(--ink); border-radius: 2px; background: #fff;
+      color: inherit; font: inherit;
+    }
+    :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+    button {
+      padding: .8rem 1.4rem; border: 1.5px solid var(--ink); border-radius: 2px;
+      background: var(--ink); color: #fff; font: 600 1rem "IBM Plex Sans", sans-serif; cursor: pointer;
+    }
+    button:disabled { opacity: .55; cursor: wait; }
+    button.secondary { background: transparent; color: var(--ink); }
+    .error { margin-top: 1.25rem; color: var(--danger); font-weight: 600; }
+    .result { margin-top: 2.5rem; border-top: 6px solid var(--signal); background: #fff; padding: 1.25rem; }
+    .result p { margin: 0 0 .5rem; color: var(--muted); }
+    .short {
+      display: block; margin-bottom: 1rem; overflow-wrap: anywhere;
+      font: 500 1.35rem/1.3 "IBM Plex Mono", ui-monospace, monospace; color: var(--ink);
+    }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Shorten a link</h1>
+  <p class="lede">Enter your API key and a long URL to get a short link that redirects to it.</p>
+
+  <form id="form" novalidate>
+    <label for="key">API key</label>
+    <input id="key" name="key" type="password" autocomplete="off" required>
+
+    <label for="url">Long URL</label>
+    <input id="url" name="url" type="url" placeholder="https://example.com/a/very/long/path" required autocomplete="off">
+
+    <label for="ttl">Keep this link for</label>
+    <select id="ttl" name="ttl">
+      <option value="1">1 day</option>
+      <option value="7">7 days</option>
+      <option value="30" selected>30 days</option>
+      <option value="365">1 year</option>
+    </select>
+
+    <button id="submit" type="submit">Shorten link</button>
+  </form>
+
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="result" class="result" hidden aria-live="polite">
+    <p>Your short link</p>
+    <a id="short" class="short" href="#" target="_blank" rel="noopener"></a>
+    <button id="copy" type="button" class="secondary">Copy link</button>
+  </section>
+</main>
+
+<script>
+  // After `sam deploy`, paste the ApiUrl output here (no trailing slash).
+  // The API key is typed into the page at run time. Never commit it to this file.
+  const API_URL = "";
+
+  const form = document.getElementById("form");
+  const submit = document.getElementById("submit");
+  const errorEl = document.getElementById("error");
+  const result = document.getElementById("result");
+  const shortEl = document.getElementById("short");
+  const copyBtn = document.getElementById("copy");
+
+  function showError(message) {
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+    result.hidden = true;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    errorEl.hidden = true;
+
+    if (!API_URL) {
+      return showError("Set API_URL at the top of the script in index.html to your deployed ApiUrl.");
+    }
+
+    submit.disabled = true;
+    try {
+      const res = await fetch(`${API_URL}/shorten`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": document.getElementById("key").value.trim(),
+        },
+        body: JSON.stringify({
+          url: document.getElementById("url").value.trim(),
+          ttl_days: Number(document.getElementById("ttl").value),
+        }),
+      });
+      if (res.status === 401 || res.status === 403) {
+        return showError("The API key was not accepted. Check it and try again.");
+      }
+      if (res.status === 429) return showError("Too many requests. Wait a few seconds and try again.");
+      const data = await res.json();
+      if (!res.ok) return showError(data.error || "Something went wrong. Try again.");
+
+      shortEl.textContent = data.short_url;
+      shortEl.href = data.short_url;
+      copyBtn.textContent = "Copy link";
+      result.hidden = false;
+    } catch {
+      showError("Could not reach the API. Check API_URL and your connection.");
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(shortEl.textContent);
+    copyBtn.textContent = "Copied";
+  });
+</script>
+</body>
+</html>

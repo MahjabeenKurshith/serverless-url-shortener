@@ -1,0 +1,6 @@
+boto3==1.45.0
+moto[dynamodb,ssm]==5.2.7
+pytest==9.2.0
+ruff==0.17.7
+cfn-lint==1.63.0
+bandit==1.9.4
